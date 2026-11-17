@@ -79,7 +79,8 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
     const next = Math.max(0, Math.min(l.available_qty, cur + d * unit));
     return { ...prev, [l.id]: next };
   });
-  const pickAll = () => setPick(Object.fromEntries(lines.filter(l => l.available_qty > 0).map(l => [l.id, l.available_qty])));
+  const allPicked = lines.some(l => l.available_qty > 0) && lines.every(l => l.available_qty <= 0 || (pick[l.id] || 0) >= l.available_qty);
+  const pickAll = () => setPick(allPicked ? {} : Object.fromEntries(lines.filter(l => l.available_qty > 0).map(l => [l.id, l.available_qty])));
 
   async function pay() {
     if (!data?.bill || sum <= 0) return;
@@ -131,9 +132,12 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
               <span>Разом за столиком <b>{money(data.bill.total)}</b></span>
               {data.bill.paid_total > 0 && <span>Вже оплачено <b>{money(data.bill.paid_total)}</b></span>}
             </div>
+            <button type="button" className={`${s.allBtn} ${allPicked ? s.allBtnOn : ''}`} onClick={pickAll} aria-pressed={allPicked}>
+              <CheckCircle2 size={20} aria-hidden />
+              {allPicked ? 'Зняти вибір' : `Обрати все · ${money(leftTotal)}`}
+            </button>
             <div className={s.listHead}>
-              <h2>Оберіть свої страви</h2>
-              <button type="button" className={s.linkBtn} onClick={pickAll}>Усе, що лишилось</button>
+              <h2>Або оберіть свої страви</h2>
             </div>
             <ul className={s.list}>
               {lines.map(l => {
