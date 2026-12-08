@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, CreditCard, Loader2, Minus, Plus, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, CreditCard, Loader2, Minus, Plus, Receipt, RefreshCw, XCircle } from 'lucide-react';
 import s from './table.module.css';
 
 const FN = 'https://btandmkylcamwgcnkjld.supabase.co/functions/v1/table-pay';
@@ -72,6 +72,8 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
   const lines = useMemo(() => data?.bill?.lines ?? [], [data]);
   const sum = useMemo(() => Math.round(lines.reduce((t, l) => t + (pick[l.id] || 0) * l.unit_price, 0) * 100) / 100, [lines, pick]);
   const leftTotal = useMemo(() => Math.round(lines.reduce((t, l) => t + l.available_qty * l.unit_price, 0) * 100) / 100, [lines]);
+  // Решту страв саме зараз оплачує інший гість (банк обробляє його оплату) — це ще не «оплачено»
+  const reservedTotal = useMemo(() => Math.round(lines.reduce((t, l) => t + Math.min(l.reserved_qty, Math.max(0, l.qty - l.paid_qty)) * l.unit_price, 0) * 100) / 100, [lines]);
 
   const step = (l: Line, d: number) => setPick(prev => {
     const cur = prev[l.id] || 0;
@@ -103,7 +105,7 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
   );
 
   if (!data) return <main className={`${s.root} ${fontClass}`}>{header}<div className={s.center}><Loader2 className={s.spin} aria-label="Завантаження" /></div></main>;
-  if (data.error) return <main className={`${s.root} ${fontClass}`}>{header}<div className={`${s.wrap} ${s.card} ${s.note}`}>{data.error === 'Столик не знайдено' ? 'Цей QR-код більше не діє. Попросіть офіціанта.' : data.error}</div></main>;
+  if (data.error) return <main className={`${s.root} ${fontClass}`}>{header}<div className={`${s.wrap} ${s.card} ${s.note}`}>{data.error === 'Столик не знайдено' ? 'Цей QR-код більше не діє. Попроси офіціанта.' : data.error}</div></main>;
 
   return (
     <main className={`${s.root} ${fontClass}`}>
@@ -119,13 +121,23 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
         )}
 
         {!data.enabled ? (
-          <div className={`${s.card} ${s.note}`}>Онлайн-оплата в цьому закладі зараз недоступна. Попросіть рахунок в офіціанта.</div>
+          <div className={`${s.card} ${s.note}`}>Онлайн-оплата в цьому закладі зараз недоступна. Попроси рахунок в офіціанта.</div>
         ) : !data.bill || !lines.length ? (
-          <div className={`${s.card} ${s.note}`}>Рахунку для цього столика ще немає. Коли офіціант пробʼє замовлення, тут зʼявляться страви — оновіть сторінку.
+          <div className={`${s.card} ${s.note}`}>Рахунку для цього столика ще немає. Коли офіціант пробʼє замовлення, тут зʼявляться страви — онови сторінку.
+            <button type="button" className={s.linkBtn} onClick={load}><RefreshCw size={16} aria-hidden /> Оновити</button>
+          </div>
+        ) : data.bill.status === 'open' && leftTotal <= 0 && reservedTotal > 0 ? (
+          <div className={`${s.card} ${s.wait} ${s.note}`} role="status">
+            <span className={s.row}><Clock size={22} aria-hidden /> <span>Решту рахунку ({money(reservedTotal)}) саме зараз оплачує інший гість. Якщо він не завершить оплату, страви знову стануть доступні за кілька хвилин.</span></span>
+            {data.bill.paid_total > 0 && <span>Вже оплачено <b>{money(data.bill.paid_total)}</b> з {money(data.bill.total)}</span>}
             <button type="button" className={s.linkBtn} onClick={load}><RefreshCw size={16} aria-hidden /> Оновити</button>
           </div>
         ) : data.bill.status !== 'open' || leftTotal <= 0 ? (
-          <div className={`${s.card} ${s.ok}`}><CheckCircle2 size={22} aria-hidden /> <span>Рахунок оплачено повністю. Дякуємо!</span></div>
+          data.bill.status === 'paid' || data.bill.paid_total >= data.bill.total - 0.01 ? (
+            <div className={`${s.card} ${s.ok}`}><CheckCircle2 size={22} aria-hidden /> <span>Рахунок оплачено повністю. Дякуємо!</span></div>
+          ) : (
+            <div className={s.card}><Receipt size={22} aria-hidden /> <span>{data.bill.status === 'cancelled' ? 'Рахунок скасовано.' : 'Рахунок закрито.'} Якщо щось не так — попроси офіціанта.</span></div>
+          )
         ) : (
           <>
             <div className={s.summary}>
@@ -137,7 +149,7 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
               {allPicked ? 'Зняти вибір' : `Обрати все · ${money(leftTotal)}`}
             </button>
             <div className={s.listHead}>
-              <h2>Або оберіть свої страви</h2>
+              <h2>Або обери свої страви</h2>
             </div>
             <ul className={s.list}>
               {lines.map(l => {
@@ -165,7 +177,7 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
               })}
             </ul>
             <label className={s.nameField}>
-              <span>Ваше імʼя (необовʼязково — щоб офіціант бачив, хто оплатив)</span>
+              <span>Твоє імʼя (необовʼязково — щоб офіціант бачив, хто оплатив)</span>
               <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Напр.: Олена" autoComplete="given-name" />
             </label>
           </>
@@ -178,7 +190,7 @@ export default function TableBill({ slug, code, fontClass }: { slug: string; cod
             {error && <p className={s.err} role="alert">{error}</p>}
             <button type="button" className={s.payBtn} disabled={sum <= 0 || paying} onClick={pay}>
               {paying ? <Loader2 size={20} className={s.spin} aria-hidden /> : <CreditCard size={20} aria-hidden />}
-              {sum > 0 ? `Оплатити ${money(sum)}` : 'Оберіть страви'}
+              {sum > 0 ? `Оплатити ${money(sum)}` : 'Обери страви'}
             </button>
             <p className={s.hint}>Оплата карткою, Apple Pay або Google Pay через monobank. Гроші надходять закладу.</p>
           </div>
